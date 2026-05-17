@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Admin — Minha Feira</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root{--brand:#f97316;--ink:#1a1005;--muted:#7a6e64;--line:#e8ddd3;--bg:#faf8f4;--surface:#fff;--red:#dc2626;--green:#15803d;}
+    *{box-sizing:border-box}body{margin:0;font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(--ink);padding:24px}
+    h1{margin:0 0 4px;font-size:28px;font-weight:800}p.muted{color:var(--muted);font-size:14px;margin:0 0 24px}
+    .card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:16px}
+    .card h3{margin:0 0 12px;font-size:17px}
+    .field{display:grid;gap:5px;margin-bottom:10px}
+    .field label{font-size:11px;font-weight:700;color:#6b4c37;text-transform:uppercase;letter-spacing:.04em}
+    .field input,.field textarea{border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:inherit;font-size:14px;width:100%}
+    .field textarea{min-height:80px;resize:vertical}
+    .btn{background:var(--brand);color:#fff;border:0;border-radius:10px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer}
+    .btn.danger{background:var(--red)}
+    .btn.secondary{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+    .actions{display:flex;gap:8px;flex-wrap:wrap}
+    pre{white-space:pre-wrap;word-break:break-word;background:rgba(0,0,0,.045);padding:12px;border-radius:10px;font-size:12px;max-height:300px;overflow:auto}
+    .pill{display:inline-flex;background:#fff1e6;color:#9a3412;border:1px solid #fed7aa;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:700}
+    .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+  </style>
+</head>
+<body>
+<span class="pill">Admin privado</span>
+<h1>Painel Admin</h1>
+<p class="muted">Diagnóstico, migração e validação de sincronização Firebase.</p>
+
+<div class="grid">
+  <div class="card">
+    <h3>🔍 Diagnóstico Firebase</h3>
+    <div class="actions">
+      <button class="btn" onclick="runDiag()">Rodar diagnóstico</button>
+    </div>
+    <pre id="diagResult">Clique em Rodar diagnóstico.</pre>
+  </div>
+  <div class="card">
+    <h3>🧰 Migração de dados</h3>
+    <p style="color:var(--muted);font-size:13px">Migra dados do caminho legado (appData/main) para o canônico (state/main).</p>
+    <div class="actions">
+      <button class="btn" onclick="runMigration()">Migrar Firebase legado</button>
+    </div>
+    <pre id="migrationResult">Aguardando.</pre>
+  </div>
+  <div class="card">
+    <h3>🔁 Validador de sync</h3>
+    <p style="color:var(--muted);font-size:13px">Testa sincronização realtime entre dispositivos.</p>
+    <div class="actions">
+      <button class="btn" onclick="startTest()">Iniciar teste</button>
+      <button class="btn secondary" onclick="confirmTest()">Confirmar recebimento</button>
+      <button class="btn danger" onclick="clearTest()">Limpar</button>
+    </div>
+    <pre id="syncResult">Aguardando.</pre>
+  </div>
+</div>
+
+<script type="module">
+import { initFirebase, getSyncDiagnostics, v43MigrateLegacyToState, v44StartRealtimeValidationTest, v44ConfirmRealtimeValidationTest, v44ClearRealtimeValidationTest } from '../assets/js/services/firebaseService.js';
+
+window._fbReady = false;
+initFirebase().then(() => { window._fbReady = true; console.log('Firebase ready'); });
+
+window.runDiag = function() {
+  if(!window._fbReady) return alert('Firebase ainda carregando.');
+  const d = getSyncDiagnostics();
+  document.getElementById('diagResult').textContent = JSON.stringify(d, null, 2);
+};
+
+window.runMigration = async function() {
+  if(!window._fbReady) return alert('Firebase ainda carregando.');
+  if(!confirm('Migrar dados legados? Será feito backup antes.')) return;
+  try {
+    const r = await v43MigrateLegacyToState();
+    document.getElementById('migrationResult').textContent = JSON.stringify(r, null, 2);
+  } catch(e) {
+    document.getElementById('migrationResult').textContent = 'Erro: ' + e.message;
+  }
+};
+
+window.startTest = async function() {
+  if(!window._fbReady) return alert('Firebase ainda carregando.');
+  try {
+    const r = await v44StartRealtimeValidationTest('Admin/' + navigator.userAgent.slice(0,30));
+    document.getElementById('syncResult').textContent = JSON.stringify(r, null, 2);
+    window._activeTestId = r.id;
+  } catch(e) { document.getElementById('syncResult').textContent = 'Erro: ' + e.message; }
+};
+
+window.confirmTest = async function() {
+  if(!window._activeTestId) return alert('Inicie um teste primeiro.');
+  try {
+    const r = await v44ConfirmRealtimeValidationTest(window._activeTestId, 'Admin');
+    document.getElementById('syncResult').textContent = JSON.stringify(r, null, 2);
+  } catch(e) { document.getElementById('syncResult').textContent = 'Erro: ' + e.message; }
+};
+
+window.clearTest = async function() {
+  try {
+    const r = await v44ClearRealtimeValidationTest();
+    document.getElementById('syncResult').textContent = JSON.stringify(r, null, 2);
+    window._activeTestId = null;
+  } catch(e) { document.getElementById('syncResult').textContent = 'Erro: ' + e.message; }
+};
+</script>
+</body>
+</html>

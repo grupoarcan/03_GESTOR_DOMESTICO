@@ -1,0 +1,13 @@
+{
+  "name": "minha-feira",
+  "version": "6.0.0",
+  "description": "Gestão de feira e doméstica inteligente com Firebase",
+  "private": true,
+  "scripts": {
+    "start": "npx serve .",
+    "build": "echo 'Static app — no build step needed. Deploy the folder directly to Netlify.'"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

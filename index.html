@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Minha Feira — Gestão Doméstica</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/styles.css">
+  <meta name="theme-color" content="#f97316">
+  <meta name="description" content="Gestão de feira e doméstica inteligente com Firebase">
+</head>
+<body>
+
+<!-- AUTH SCREEN -->
+<div id="authScreen" class="auth hidden">
+  <div class="auth-card">
+    <div class="card">
+      <div class="brand" style="margin-bottom:20px">
+        <div class="logo">🧺</div>
+        <div>
+          <h1 style="color:#1a1005;margin:0">Minha Feira</h1>
+          <p style="color:#9a3412;margin:2px 0 0;font-size:13px">gestão doméstica inteligente</p>
+        </div>
+      </div>
+      <div class="form">
+        <div class="field">
+          <label>E-mail</label>
+          <input id="authEmail" type="email" placeholder="seu@email.com" autocomplete="email">
+        </div>
+        <div class="field">
+          <label>Senha</label>
+          <input id="authPassword" type="password" placeholder="mínimo 6 caracteres" autocomplete="current-password">
+        </div>
+        <div class="actions">
+          <button class="btn" id="loginBtn">Entrar</button>
+          <button class="btn secondary" id="registerBtn">Criar conta</button>
+        </div>
+        <button class="btn secondary" id="localModeBtn" style="width:100%;margin-top:4px">
+          Usar sem conta (modo local)
+        </button>
+        <p class="muted" style="font-size:12px;text-align:center;margin:8px 0 0">
+          Funciona offline e sincroniza com Firebase ao entrar.
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app" class="app-shell hidden">
+
+  <!-- Mobile appbar -->
+  <div class="mobile-appbar">
+    <button id="mobileMenuBtn" class="mobile-menu-btn" type="button" aria-label="Menu">☰</button>
+    <div><strong>Minha Feira</strong><small id="mobileSync">pronto</small></div>
+    <button id="mobileNewFairBtn" class="mobile-new-btn" type="button">+ Feira</button>
+  </div>
+  <div id="mobileBackdrop" class="mobile-backdrop"></div>
+
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="logo">🧺</div>
+      <div><h1>Minha Feira</h1><p>gestão doméstica</p></div>
+    </div>
+    <nav class="nav">
+      <button data-section="dashboard"  class="active">📊 Dashboard</button>
+      <button data-section="shopping">🛒 Feira Atual</button>
+      <button data-section="purchase">⚡ Modo Compra</button>
+      <button data-section="history">🧾 Histórico</button>
+      <button data-section="family">👨‍👩‍👧 Família</button>
+      <button data-section="templates">📝 Listas Prontas</button>
+      <button data-section="settings">⚙️ Configurações</button>
+    </nav>
+    <div class="side-card">
+      <small>Conta</small>
+      <div id="userStatus">Modo local</div>
+      <small id="householdStatus">local</small>
+      <div class="actions" style="margin-top:10px">
+        <button class="btn small secondary" id="syncBtn">🔄 Sync</button>
+        <button class="btn small secondary" id="logoutBtn">Sair</button>
+      </div>
+      <div style="margin-top:8px;font-size:11px;color:#f5bfa0" id="syncStatus">pronto</div>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main">
+    <div class="topbar">
+      <div>
+        <h2 id="pageTitle">Dashboard</h2>
+        <div class="status">
+          <span class="dot"></span>
+          <span id="syncStatusTop">pronto</span>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn secondary" id="quickFairBtn">⚡ Lançar total rápido</button>
+        <button class="btn" id="newSessionBtn">+ Nova feira</button>
+      </div>
+    </div>
+
+    <!-- ── DASHBOARD ── -->
+    <section id="dashboard" class="section active">
+      <div class="grid cols-4" id="metrics"></div>
+      <br>
+      <div class="grid cols-2">
+        <div class="card">
+          <h3>Últimas feiras</h3>
+          <div id="recentSessions"></div>
+          <div class="actions" style="margin-top:12px">
+            <button class="btn secondary small" id="suggestBtn">🔁 Repetir última feira</button>
+            <button class="btn secondary small" onclick="document.querySelector('[data-section=history]').click()">Ver histórico completo →</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>📊 Resumo inteligente</h3>
+          <div id="smartSummary"></div>
+        </div>
+      </div>
+      <br>
+      <div class="grid cols-2">
+        <div class="card"><h3>🏷️ Por categoria</h3><div id="categoryChart"></div></div>
+        <div class="card"><h3>📍 Por local</h3><div id="placeChart"></div></div>
+      </div>
+      <br>
+      <div class="grid cols-2">
+        <div class="card"><h3>🔁 Itens recorrentes</h3><div id="recurrencePanel"></div></div>
+        <div class="card"><h3>💰 Variação de preços</h3><div id="priceIntelligence"></div></div>
+      </div>
+    </section>
+
+    <!-- ── FEIRA ATUAL ── -->
+    <section id="shopping" class="section">
+      <div class="shopping-layout">
+        <!-- Coluna principal -->
+        <div>
+          <div class="card">
+            <h3>Dados da feira</h3>
+            <div id="sessionInfo"></div>
+          </div>
+          <br>
+
+          <!-- Abas de local -->
+          <div class="location-tabs" id="locationTabs"></div>
+
+          <!-- Formulário rápido -->
+          <div class="card" style="margin-bottom:14px">
+            <div class="field">
+              <label>⚡ Adicionar rápido</label>
+              <div class="quick-row">
+                <input id="quickAddInput" list="itemSuggestions" placeholder="Ex: arroz 5kg 28,90" autocomplete="off">
+                <input id="quickPlace" list="placesList" placeholder="Local">
+                <button type="button" class="btn green" id="quickAddBtn">Adicionar</button>
+              </div>
+              <small class="muted">Aceita: nome + qtd/unidade + preço. Ex: "frango 2kg 19,90"</small>
+            </div>
+          </div>
+
+          <!-- Formulário detalhado -->
+          <details class="card detail-form-accordion" style="margin-bottom:14px">
+            <summary style="cursor:pointer;font-weight:700;padding:4px 0">➕ Adicionar item detalhado</summary>
+            <div class="form" style="margin-top:14px">
+              <div class="form-row">
+                <div class="field"><label>Item</label><input id="itemName" list="itemSuggestions" placeholder="Ex: arroz, tomate" autocomplete="off"></div>
+                <div class="field"><label>Categoria</label><input id="itemCategory" list="categoriesList" placeholder="Mercearia…"></div>
+                <div class="field"><label>Qtd</label><input id="itemQty" inputmode="decimal" value="1"></div>
+                <div class="field"><label>Unidade</label><input id="itemUnit" list="unitsList" value="un"></div>
+              </div>
+              <div class="form-row">
+                <div class="field"><label>Preço un.</label><input id="itemPrice" inputmode="decimal" placeholder="0,00"></div>
+                <div class="field"><label>Local</label><input id="itemPlace" list="placesList" placeholder="Mercado"></div>
+                <div class="field"><label>Marca</label><input id="itemBrand" list="brandsList" placeholder="Opcional"></div>
+                <div class="field"><label>Observação</label><input id="itemNote" placeholder="Validade, promo…"></div>
+                <div class="field"><label>&nbsp;</label>
+                  <button type="button" class="btn green" id="addItemBtn">✅ Adicionar</button>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <!-- Lista de itens (sanfona por categoria) -->
+          <div class="card">
+            <h3>Itens da feira</h3>
+            <div id="itemsList"></div>
+          </div>
+        </div>
+
+        <!-- Sidebar total (desktop) -->
+        <aside class="sticky-total">
+          <div class="total-box">
+            <div style="color:#f5bfa0;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em">Total parcial</div>
+            <div class="metric-value" id="partialTotal">R$ 0,00</div>
+            <p id="totalMeta" style="color:#f5bfa0;font-size:13px;margin:4px 0 12px">0 itens</p>
+            <div id="placeTotals"></div>
+            <div style="margin-top:16px;display:flex;flex-direction:column;gap:8px">
+              <button class="btn green hidden" id="closeLocalBtn">🏁 Fechar este local</button>
+              <button class="btn secondary" id="printBtn" onclick="window.print()">🖨️ Imprimir</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ── MODO COMPRA ── -->
+    <section id="purchase" class="section">
+      <div class="card" style="margin-bottom:14px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+          <div>
+            <span class="pill">Modo Compra</span>
+            <h3 style="margin:8px 0 4px">Checklist de mercado</h3>
+            <p class="muted" style="margin:0">Marque itens, ajuste preços on the go, feche por local.</p>
+          </div>
+          <div class="purchase-totals">
+            <div><small>Total geral</small><strong id="purchaseTotalGeneral">R$ 0,00</strong></div>
+            <div><small>No carrinho</small><strong id="purchaseTotalDone">R$ 0,00</strong></div>
+            <div><small>Faltando</small><strong id="purchaseTotalOpen">R$ 0,00</strong></div>
+            <button class="btn small green hidden" id="purchaseCloseLocal">🏁 Fechar local</button>
+          </div>
+        </div>
+        <div class="location-tabs" id="purchasePlaces" style="margin-top:12px"></div>
+      </div>
+      <div id="purchaseContent"></div>
+    </section>
+
+    <!-- ── HISTÓRICO ── -->
+    <section id="history" class="section">
+      <div class="card" style="margin-bottom:14px">
+        <h3>🧾 Histórico de feiras</h3>
+        <div class="actions" style="flex-wrap:wrap;gap:8px">
+          <input id="historySearch" placeholder="Buscar por nome ou local…" style="flex:1;min-width:180px;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font:inherit;font-size:14px">
+          <select id="historyStatus" style="border:1px solid var(--line);border-radius:10px;padding:9px 12px;font:inherit;font-size:14px">
+            <option value="all">Todas</option>
+            <option value="open">Abertas</option>
+            <option value="closed">Finalizadas</option>
+          </select>
+        </div>
+      </div>
+      <div id="historyPanel"></div>
+    </section>
+
+    <!-- ── FAMÍLIA ── -->
+    <section id="family" class="section">
+      <div class="card" style="margin-bottom:14px">
+        <h3>👨‍👩‍👧 Compartilhamento familiar</h3>
+        <p class="muted">Crie casas, convide membros, gerencie permissões.</p>
+      </div>
+      <div id="familyPanel"></div>
+    </section>
+
+    <!-- ── LISTAS PRONTAS ── -->
+    <section id="templates" class="section">
+      <div class="card">
+        <h3>📝 Listas Prontas</h3>
+        <p class="muted">Modelos reutilizáveis, sugestões automáticas e bases do histórico.</p>
+        <div id="templatesPanel"></div>
+      </div>
+    </section>
+
+    <!-- ── CONFIGURAÇÕES ── -->
+    <section id="settings" class="section">
+      <div class="card">
+        <h3>⚙️ Configurações</h3>
+        <p class="muted">Edite as listas de categorias, unidades, locais e marcas disponíveis no app.</p>
+        <div id="settingsPanel"></div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- Datalists -->
+<datalist id="categoriesList"></datalist>
+<datalist id="unitsList"></datalist>
+<datalist id="placesList"></datalist>
+<datalist id="brandsList"></datalist>
+<datalist id="itemSuggestions"></datalist>
+
+<!-- FAB mobile -->
+<button class="fab" id="fabQuickAdd" type="button">＋ Item</button>
+
+<!-- Bottom bar mobile -->
+<div class="bottom-total">
+  <div>
+    <small>Total parcial</small>
+    <strong id="bottomTotalValue">R$ 0,00</strong>
+    <span id="bottomTotalMeta">0 itens</span>
+  </div>
+  <button class="btn small green" onclick="document.getElementById('closeLocalBtn')?.click()">Fechar local</button>
+</div>
+
+<!-- Modal -->
+<div id="modalRoot"></div>
+
+<!-- Mobile menu -->
+<script>
+(function(){
+  function ready(fn){ document.readyState!=='loading'?fn():document.addEventListener('DOMContentLoaded',fn); }
+  ready(function(){
+    var btn=document.getElementById('mobileMenuBtn');
+    var back=document.getElementById('mobileBackdrop');
+    function openMenu(){ document.body.classList.add('menu-open'); }
+    function closeMenu(){ document.body.classList.remove('menu-open'); }
+    if(btn) btn.addEventListener('click', openMenu);
+    if(back) back.addEventListener('click', closeMenu);
+    document.querySelectorAll('.nav button').forEach(function(b){ b.addEventListener('click', closeMenu); });
+  });
+})();
+</script>
+
+<!-- History filters -->
+<script>
+(function(){
+  function ready(fn){ document.readyState!=='loading'?fn():document.addEventListener('DOMContentLoaded',fn); }
+  ready(function(){
+    ['historySearch','historyStatus'].forEach(function(id){
+      var el = document.getElementById(id);
+      if(el) el.addEventListener('input', function(){
+        // trigger renderHistory via custom event
+        window.dispatchEvent(new CustomEvent('render-history'));
+      });
+    });
+  });
+})();
+</script>
+
+<script type="module" src="/assets/js/app.js"></script>
+</body>
+</html>
