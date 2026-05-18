@@ -1,0 +1,28 @@
+{
+  "exportedAt": "2026-05-18T00:00:00.000Z",
+  "user": { "uid": "user_1", "email": "teste@example.com" },
+  "currentHouseholdId": "house_1",
+  "activeSessionId": "session_1",
+  "households": [
+    {
+      "id": "house_1",
+      "name": "Minha casa",
+      "ownerUid": "user_1",
+      "role": "owner",
+      "inviteCode": "CASA-TESTE1",
+      "members": [
+        { "uid": "user_1", "email": "teste@example.com", "role": "owner" },
+        { "email": "convidado@example.com", "role": "editor", "pending": true }
+      ]
+    }
+  ],
+  "sessions": [
+    { "id": "session_1", "title": "Feira teste", "date": "2026-05-18" }
+  ],
+  "items": [
+    { "id": "item_1", "sessionId": "session_1", "name": "Arroz", "quantity": 1, "price": 5 },
+    { "id": "item_2", "sessionId": "missing_session", "name": "Feijao", "quantity": 1, "price": 7 }
+  ],
+  "templates": [],
+  "inventory": []
+}
