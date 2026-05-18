@@ -96,6 +96,12 @@ export async function register(email, password) {
   return cred.user;
 }
 
+export async function resetPassword(email) {
+  const authMod = await import(CDN + 'firebase-auth.js');
+  await authMod.sendPasswordResetEmail(auth, email);
+  return true;
+}
+
 export async function logout() {
   const authMod = await import(CDN + 'firebase-auth.js');
   _stopRealtime();
@@ -196,12 +202,23 @@ export async function pullCloud(options = {}) {
   let snap = await getDoc(ref);
   let cloudData = null;
   let didMigrate = false;
+  let legacyData = null;
 
   if (snap.exists()) {
     cloudData = snap.data();
-  } else if (options.migrateLegacy) {
+  }
+
+  if (options.migrateLegacy) {
     const legSnap = await getDoc(legacyRef(doc, user.uid));
-    if (legSnap.exists()) { cloudData = legSnap.data(); didMigrate = true; }
+    if (legSnap.exists()) legacyData = legSnap.data();
+  }
+
+  if (!cloudData && legacyData) {
+    cloudData = legacyData;
+    didMigrate = true;
+  } else if (cloudData && legacyData) {
+    cloudData = _mergeStateDeep(cloudData, legacyData);
+    didMigrate = true;
   }
 
   if (!cloudData) {

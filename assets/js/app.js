@@ -11,7 +11,8 @@ import {
   initFirebase, login, register, logout, pushCloud, pullCloud,
   startAutoSync, currentUser, isFirebaseReady, waitForAuthReady,
   createHousehold, joinHouseholdByCode, listJoinRequests,
-  approveJoinRequest, refreshHouseholdMeta, getSyncDiagnostics
+  approveJoinRequest, refreshHouseholdMeta, getSyncDiagnostics,
+  resetPassword
 } from './services/firebaseService.js';
 import { itemSubtotal, totalsBySession, monthTotal } from './services/calcService.js';
 
@@ -24,8 +25,24 @@ let syncTimer = null;
 let isPullingCloud = false;
 // Categoria aberta/fechada na lista de itens (persiste em memória, não no banco)
 let openCategories = {};
+let openHistoryCards = {};
 // Flag para evitar re-render durante interação com inputs
 let _suppressRender = false;
+let _pendingRenderAll = false;
+
+function isEditingField() {
+  return !!document.activeElement?.matches?.('input,select,textarea');
+}
+
+function deferRenderAll() {
+  _pendingRenderAll = true;
+}
+
+function flushDeferredRender() {
+  if (!_pendingRenderAll || isEditingField()) return;
+  _pendingRenderAll = false;
+  renderAll();
+}
 
 // ─── Boot ─────────────────────────────────────────────────────────────────────
 function boot() {
@@ -65,6 +82,14 @@ function wire() {
       renderShell(); renderAll(); toast('Conta criada!');
     } catch (e) { toast(e.message || 'Não consegui criar a conta.'); }
   };
+  $('#resetPasswordBtn')?.addEventListener('click', async () => {
+    const email = $('#authEmail').value.trim();
+    if (!email) return toast('Informe seu e-mail para recuperar a senha.');
+    try {
+      await resetPassword(email);
+      toast('Enviamos o link de recuperação para seu e-mail.');
+    } catch (e) { toast(e.message || 'Não consegui enviar a recuperação.'); }
+  });
   $('#localModeBtn').onclick = () => {
     state.forceLocalMode = true;
     state.user = { uid: 'local', email: 'modo-local' };
@@ -82,7 +107,12 @@ function wire() {
   $('#quickAddInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); handleQuickAdd(); } });
   // Suprimir re-render enquanto o usuário digita num input qualquer
   document.addEventListener('focusin', e => { if (e.target.matches('input,select,textarea')) _suppressRender = true; });
-  document.addEventListener('focusout', () => { setTimeout(() => { _suppressRender = false; }, 100); });
+  document.addEventListener('focusout', () => {
+    setTimeout(() => {
+      _suppressRender = isEditingField();
+      flushDeferredRender();
+    }, 180);
+  });
 
   // FAB mobile
   $('#fabQuickAdd').onclick = () => { showSection('shopping'); setTimeout(() => $('#quickAddInput')?.focus(), 80); };
@@ -93,7 +123,10 @@ function wire() {
   $('#quickFairBtn').onclick = openQuickFairModal;
 
   // Eventos globais
-  window.addEventListener('state-change', () => { if (!_suppressRender) renderAll(); });
+  window.addEventListener('state-change', () => {
+    if (_suppressRender || isEditingField()) { deferRenderAll(); return; }
+    renderAll();
+  });
   window.addEventListener('auth-change', renderShell);
   window.addEventListener('local-persist', scheduleCloudSync);
   window.addEventListener('online', () => { renderShell(); toast('Internet voltou. Sincronizando…'); });
@@ -181,6 +214,7 @@ function renderSection(id) {
 }
 
 function renderAll() {
+  if (_suppressRender || isEditingField()) { deferRenderAll(); return; }
   renderDatalists();
   renderDashboard();
   renderShopping();
@@ -195,6 +229,7 @@ function renderAll() {
 
 // ─── Datalists — nunca dispara renderAll ──────────────────────────────────────
 function renderDatalists() {
+  if (_suppressRender || isEditingField()) return;
   const set = (id, arr) => {
     const el = $(id); if (!el) return;
     const html = arr.map(x => `<option value="${esc(x)}"></option>`).join('');
@@ -311,7 +346,7 @@ function renderAnalytics() {
 
 // ─── Shopping ─────────────────────────────────────────────────────────────────
 function renderShopping() {
-  if (_suppressRender) return;
+  if (_suppressRender || isEditingField()) { deferRenderAll(); return; }
 
   let s = activeSession();
   if (!s && state.user) {
@@ -668,6 +703,7 @@ function renderPurchaseItem(i) {
 // ─── Histórico — hub completo ─────────────────────────────────────────────────
 function renderHistory() {
   const panel = $('#historyPanel'); if (!panel) return;
+  panel.querySelectorAll('details[data-hs]').forEach(det => { openHistoryCards[det.dataset.hs] = det.open; });
 
   // Filtros
   const search = ($('#historySearch')?.value || '').toLowerCase();
@@ -679,7 +715,8 @@ function renderHistory() {
   panel.innerHTML = sessions.map(s => {
     const t = totalsBySession(s.id);
     const items = sessionItems(s.id);
-    return `<details class="history-card card" data-hs="${s.id}">
+    const isOpen = openHistoryCards[s.id] === true;
+    return `<details class="history-card card" data-hs="${s.id}" ${isOpen ? 'open' : ''}>
       <summary class="history-summary">
         <div class="history-main">
           <div class="item-title">${esc(s.title)} ${s.quickMode ? '<span class="pill" style="font-size:10px">lançamento rápido</span>' : ''}</div>
@@ -726,6 +763,9 @@ function renderHistory() {
     const s = state.sessions.find(x => x.id === btn.dataset.delSessionH); if (!s) return;
     if (confirm(`Excluir "${s.title}" e todos os seus itens?`)) { deleteSession(s.id); renderHistory(); toast('Feira excluída.'); }
   });
+  $$('details[data-hs]').forEach(det => det.addEventListener('toggle', () => {
+    openHistoryCards[det.dataset.hs] = det.open;
+  }));
 }
 
 // ─── Templates ────────────────────────────────────────────────────────────────
@@ -926,48 +966,73 @@ async function renderFamily() {
   const user = currentUser();
   const h = activeHousehold();
   const houses = state.households || [];
+  const activeHouseName = h?.name || 'Nenhuma casa ativa';
+  const totalMembers = h?.members?.length || 0;
+  const pendingMembers = (h?.members || []).filter(m => m.pending).length;
 
   panel.innerHTML = `
-    <div class="grid cols-2">
-      <div class="card-soft">
-        <h3>🏠 Casas / Ambientes</h3>
-        <div id="housesList">
-          ${houses.map(x => `<div class="item">
+    <div class="family-layout">
+      <div class="family-main">
+        <div class="card-soft family-card">
+          <div class="family-card-head">
             <div>
-              <div class="item-title">${x.id === state.currentHouseholdId ? '▶ ' : ''}${esc(x.name)}</div>
-              <div class="item-meta">${x.role === 'owner' ? '👑 Dono' : x.role === 'admin' ? '⚙️ Admin' : '✏️ Editor'}</div>
+              <h3>🏠 Casas / Ambientes</h3>
+              <p class="muted">Casa ativa: <strong>${esc(activeHouseName)}</strong></p>
             </div>
-            <div class="actions">
-              <button class="btn small secondary" data-switch-house="${esc(x.id)}">Usar</button>
-              <button class="btn small secondary" data-edit-house="${esc(x.id)}">✏️</button>
-              <button class="btn small secondary" data-clone-house="${esc(x.id)}">⧉</button>
-              ${x.role === 'owner' ? `<button class="btn small danger" data-del-house="${esc(x.id)}">🗑️</button>` : ''}
-            </div>
-          </div>`).join('') || '<div class="empty">Nenhuma casa criada.</div>'}
-        </div>
-        <div class="form" style="margin-top:14px">
-          <div class="field"><label>Nome da nova casa</label><input id="newHouseName" placeholder="Casa da Família Silva"></div>
-          <button class="btn" id="createHouseBtn" ${user ? '' : 'disabled title="Faça login primeiro"'}>＋ Criar casa</button>
+            <span class="pill">${houses.length} casa(s)</span>
+          </div>
+          <div id="housesList" class="family-list">
+            ${houses.map(x => `<div class="family-house ${x.id === state.currentHouseholdId ? 'is-active' : ''}">
+              <div class="family-house-body">
+                <div class="item-title">${x.id === state.currentHouseholdId ? '▶ ' : ''}${esc(x.name || 'Casa sem nome')}</div>
+                <div class="item-meta">${x.role === 'owner' ? '👑 Dono' : x.role === 'admin' ? '⚙️ Admin' : '✏️ Editor'}</div>
+              </div>
+              <div class="family-actions">
+                <button class="btn small secondary" data-switch-house="${esc(x.id)}">Usar</button>
+                <button class="btn small secondary" data-edit-house="${esc(x.id)}" title="Renomear">✏️</button>
+                <button class="btn small secondary" data-clone-house="${esc(x.id)}" title="Clonar">⧉</button>
+                ${x.role === 'owner' ? `<button class="btn small danger" data-del-house="${esc(x.id)}" title="Excluir">🗑️</button>` : ''}
+              </div>
+            </div>`).join('') || '<div class="empty">Nenhuma casa criada.</div>'}
+          </div>
+          <div class="form family-create-form">
+            <div class="field"><label>Nome da nova casa</label><input id="newHouseName" placeholder="Casa da Família Silva"></div>
+            <button class="btn" id="createHouseBtn" ${user ? '' : 'disabled title="Faça login primeiro"'}>＋ Criar casa</button>
+          </div>
         </div>
       </div>
-      <div class="card-soft">
-        <h3>👤 Adicionar membro</h3>
-        <p class="muted">Adicione por e-mail ou código de convite da casa.</p>
-        <div class="form">
-          <div class="field"><label>E-mail do membro</label><input id="memberEmail" type="email" placeholder="pessoa@email.com"></div>
-          <button class="btn secondary" id="addMemberByEmailBtn" ${user ? '' : 'disabled'}>Adicionar por e-mail</button>
+      <aside class="family-side">
+        <div class="card-soft family-card">
+          <div class="family-card-head">
+            <div>
+              <h3>👤 Adicionar membro</h3>
+              <p class="muted">Convide por e-mail ou use o código da casa.</p>
+            </div>
+          </div>
+          <div class="form">
+            <div class="field"><label>E-mail do membro</label><input id="memberEmail" type="email" placeholder="pessoa@email.com"></div>
+            <button class="btn secondary" id="addMemberByEmailBtn" ${user ? '' : 'disabled'}>Adicionar por e-mail</button>
+          </div>
+          <hr class="family-divider">
+          <div class="form">
+            <div class="field"><label>Código de convite</label><input id="joinCode" placeholder="CASA-ABC123"></div>
+            <button class="btn secondary" id="joinHouseBtn" ${user ? '' : 'disabled'}>Entrar com código</button>
+          </div>
+          ${h?.inviteCode ? `<div class="copy-box"><small>Código desta casa</small><strong>${esc(h.inviteCode)}</strong><p class="muted">Compartilhe para convidar.</p></div>` : ''}
         </div>
-        <hr style="margin:14px 0;border:0;border-top:1px solid var(--line)">
-        <div class="form">
-          <div class="field"><label>Código de convite</label><input id="joinCode" placeholder="CASA-ABC123"></div>
-          <button class="btn secondary" id="joinHouseBtn" ${user ? '' : 'disabled'}>Entrar com código</button>
-        </div>
-        ${h?.inviteCode ? `<div class="copy-box"><small>Código desta casa</small><strong>${esc(h.inviteCode)}</strong><p class="muted">Compartilhe para convidar.</p></div>` : ''}
-      </div>
+      </aside>
     </div>
-    <br>
-    <div class="card">
-      <h3>👥 Membros da casa ativa: ${esc(h?.name || '—')}</h3>
+    <div class="card family-members-card">
+      <div class="family-card-head">
+        <div>
+          <h3>👥 Membros da casa ativa</h3>
+          <p class="muted">${esc(activeHouseName)}</p>
+        </div>
+        <div class="family-stats">
+          <span><strong>${totalMembers}</strong> membro(s)</span>
+          <span><strong>${pendingMembers}</strong> pendente(s)</span>
+        </div>
+      </div>
       <div id="membersPanel">${renderMembersHtml(h)}</div>
       <div id="requestsPanel"><div class="muted" style="font-size:13px">Carregando solicitações…</div></div>
     </div>`;

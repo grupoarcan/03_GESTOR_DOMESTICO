@@ -24,6 +24,10 @@
           <p style="color:#9a3412;margin:2px 0 0;font-size:13px">gestão doméstica inteligente</p>
         </div>
       </div>
+      <div class="auth-intro">
+        <h2>Entrar ou criar conta</h2>
+        <p class="muted">Use seu e-mail para sincronizar suas feiras e compartilhar a casa com a família.</p>
+      </div>
       <div class="form">
         <div class="field">
           <label>E-mail</label>
@@ -33,10 +37,11 @@
           <label>Senha</label>
           <input id="authPassword" type="password" placeholder="mínimo 6 caracteres" autocomplete="current-password">
         </div>
-        <div class="actions">
+        <div class="auth-actions">
           <button class="btn" id="loginBtn">Entrar</button>
-          <button class="btn secondary" id="registerBtn">Criar conta</button>
+          <button class="btn secondary" id="registerBtn">Cadastrar</button>
         </div>
+        <button class="auth-link" id="resetPasswordBtn" type="button">Esqueci minha senha</button>
         <button class="btn secondary" id="localModeBtn" style="width:100%;margin-top:4px">
           Usar sem conta (modo local)
         </button>

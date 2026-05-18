@@ -18,6 +18,101 @@ const BLANK_SYNC = {
 
 const SCHEMA = '5.3.0';
 
+const SESSION_KEYS = ['sessions', 'shoppingSessions', 'shoppingHistory', 'purchaseSessions', 'feiras', 'fairs', 'history'];
+const ITEM_KEYS = ['items', 'shoppingItems', 'purchaseItems', 'itens', 'fairItems'];
+
+function inviteCode() { return `CASA-${uid().slice(0, 6).toUpperCase()}`; }
+
+function arr(v) { return Array.isArray(v) ? v.filter(Boolean) : []; }
+
+function collectArrays(data = {}, keys = []) {
+  const out = [];
+  keys.forEach(k => out.push(...arr(data[k])));
+  if (data.appData) keys.forEach(k => out.push(...arr(data.appData[k])));
+  if (data.data) keys.forEach(k => out.push(...arr(data.data[k])));
+  return out;
+}
+
+function mergeById(a = [], b = []) {
+  const map = new Map();
+  [...a, ...b].forEach((x, index) => {
+    if (!x) return;
+    const id = String(x.id || x.sessionId || x.itemId || `legacy_${index}`);
+    map.set(id, { ...(map.get(id) || {}), ...x, id });
+  });
+  return Array.from(map.values());
+}
+
+function normalizeSession(raw = {}, index = 0) {
+  const mainPlace = raw.mainPlace || raw.place || raw.local || raw.market || arr(raw.places)[0] || 'Mercado';
+  const date = String(raw.date || raw.data || raw.createdAt || raw.created_at || today()).slice(0, 10);
+  const closed = raw.status === 'closed' || raw.closedAt || raw.finalizada || raw.finishedAt;
+  return {
+    ...raw,
+    id: raw.id || raw.sessionId || raw.uid || `legacy_session_${date}_${index}`,
+    places: arr(raw.places).length ? arr(raw.places) : [mainPlace],
+    status: closed ? 'closed' : (raw.status || 'open'),
+    type: raw.type || raw.tipo || 'Feira mensal',
+    title: raw.title || raw.name || raw.nome || `Feira ${date}`,
+    date,
+    mainPlace,
+    estimatedTotal: Number(raw.estimatedTotal ?? raw.estimated ?? 0) || 0,
+    realTotal: raw.realTotal ?? raw.totalReal ?? raw.total ?? null,
+    difference: raw.difference ?? null,
+    differenceReason: raw.differenceReason || raw.reason || '',
+    notes: raw.notes || raw.observacoes || '',
+    createdAt: raw.createdAt || raw.created_at || new Date().toISOString(),
+    closedAt: raw.closedAt || raw.finishedAt || null
+  };
+}
+
+function normalizeItem(raw = {}, index = 0, fallbackSessionId = '') {
+  return {
+    ...raw,
+    id: raw.id || raw.itemId || `legacy_item_${fallbackSessionId || 'sem_sessao'}_${index}`,
+    brand: raw.brand || raw.marca || '',
+    done: !!raw.done,
+    quantity: Number(raw.quantity ?? raw.qtd ?? raw.qty ?? 1) || 1,
+    price: Number(raw.price ?? raw.preco ?? raw.value ?? 0) || 0,
+    unit: raw.unit || raw.unidade || 'un',
+    name: raw.name || raw.nome || raw.title || 'Item',
+    category: raw.category || raw.categoria || 'Outros',
+    place: raw.place || raw.local || '',
+    note: raw.note || raw.notes || '',
+    createdAt: raw.createdAt || raw.created_at || new Date().toISOString(),
+    sessionId: raw.sessionId || raw.feiraId || raw.fairId || fallbackSessionId
+  };
+}
+
+function legacySessionsAndItems(data = {}) {
+  const rawSessions = collectArrays(data, SESSION_KEYS);
+  const sessions = rawSessions.map(normalizeSession);
+  const embeddedItems = [];
+  rawSessions.forEach((raw, sIndex) => {
+    const sid = sessions[sIndex]?.id;
+    ['items', 'itens', 'products', 'produtos'].forEach(k => {
+      arr(raw[k]).forEach((item, iIndex) => embeddedItems.push(normalizeItem(item, iIndex, sid)));
+    });
+  });
+  const items = collectArrays(data, ITEM_KEYS).map((item, index) => normalizeItem(item, index));
+  return { sessions, items: mergeById(items, embeddedItems) };
+}
+
+function normalizeHousehold(raw = {}, user = null) {
+  const isOwner = raw.role === 'owner' || raw.ownerUid === user?.uid;
+  const code = raw.inviteCode || (isOwner ? inviteCode() : '');
+  return {
+    ...raw,
+    id: raw.id || `house_${uid()}`,
+    name: raw.name || 'Minha casa',
+    role: raw.role || (isOwner ? 'owner' : 'editor'),
+    ownerUid: raw.ownerUid || (isOwner ? user?.uid : ''),
+    inviteCode: code,
+    members: arr(raw.members),
+    createdAt: raw.createdAt || new Date().toISOString()
+  };
+}
+
 function blankState(user = null) {
   const hid = user?.uid && user.uid !== 'local' ? `house_${user.uid}` : null;
   return {
@@ -32,7 +127,7 @@ function blankState(user = null) {
     currentHouseholdId: hid,
     households: hid ? [{
       id: hid, name: 'Minha casa', ownerUid: user.uid,
-      inviteCode: '', role: 'owner',
+      inviteCode: inviteCode(), role: 'owner',
       members: [{ uid: user.uid, email: user.email, role: 'owner' }],
       createdAt: new Date().toISOString()
     }] : [],
@@ -44,6 +139,8 @@ function blankState(user = null) {
 }
 
 function normalize(s) {
+  if (!s || typeof s !== 'object') s = blankState();
+  const legacy = legacySessionsAndItems(s);
   if (!s.settings?.modules) s.settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
   s.settings.modules = { ...DEFAULT_SETTINGS.modules, ...(s.settings.modules || {}) };
   ['categories','units','shoppingTypes','places','stockLevels','differenceReasons','brands'].forEach(k => {
@@ -55,8 +152,9 @@ function normalize(s) {
   s.schemaVersion = s.schemaVersion || SCHEMA;
   s.clientId = s.clientId || clientId;
   s.syncMeta = { ...BLANK_SYNC, ...(s.syncMeta || {}) };
-  s.sessions = s.sessions.filter(Boolean).map(x => ({ places: [], status: 'open', ...x }));
-  s.items = s.items.filter(Boolean).map(x => ({ brand: '', done: false, quantity: 1, price: 0, ...x }));
+  s.sessions = mergeById(s.sessions, legacy.sessions).map(normalizeSession);
+  s.items = mergeById(s.items, legacy.items).map((x, index) => normalizeItem(x, index));
+  s.households = s.households.map(h => normalizeHousehold(h, s.user));
   return s;
 }
 
@@ -94,10 +192,12 @@ export function ensurePersonalHousehold(user) {
   const id = `house_${user.uid}`;
   let h = state.households.find(x => x.id === id);
   if (!h) {
-    h = { id, name: 'Minha casa', ownerUid: user.uid, inviteCode: '', role: 'owner',
+    h = { id, name: 'Minha casa', ownerUid: user.uid, inviteCode: inviteCode(), role: 'owner',
       members: [{ uid: user.uid, email: user.email, role: 'owner' }],
       createdAt: new Date().toISOString() };
     state.households.unshift(h);
+  } else if (!h.inviteCode) {
+    h.inviteCode = inviteCode();
   }
   const activeExists = state.households.some(x => x.id === state.currentHouseholdId);
   const localish = !state.currentHouseholdId || state.currentHouseholdId.includes('local');
@@ -130,13 +230,14 @@ export function normalizeState() { return normalize(state); }
 
 export function replaceAppData(data = {}, user = null) {
   const safe = blankState(user || state.user || null);
+  const legacy = legacySessionsAndItems(data);
   state.user = user || data.user || safe.user;
   state.activeSessionId = data.activeSessionId || safe.activeSessionId;
   state.settings = data.settings
     ? { ...JSON.parse(JSON.stringify(DEFAULT_SETTINGS)), ...data.settings, modules: { ...DEFAULT_SETTINGS.modules, ...(data.settings.modules || {}) } }
     : safe.settings;
-  state.sessions = Array.isArray(data.sessions) ? data.sessions : [];
-  state.items = Array.isArray(data.items) ? data.items.map(i => ({ brand: '', ...i })) : [];
+  state.sessions = legacy.sessions;
+  state.items = legacy.items;
   state.inventory = Array.isArray(data.inventory) ? data.inventory : [];
   state.templates = Array.isArray(data.templates) ? data.templates : [];
   state.lastSync = data.lastSync || null;
