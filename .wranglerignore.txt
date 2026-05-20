@@ -1,0 +1,7 @@
+node_modules
+.git
+.vscode
+.wrangler
+README.md
+package-lock.json
+*.log
